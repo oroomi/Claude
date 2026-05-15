@@ -1,0 +1,424 @@
+{
+  "name": "Motoex Workshop Quote Pipeline",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "new-request",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "a1b2c3d4-0001-0001-0001-000000000001",
+      "name": "1 · New Request Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 400],
+      "webhookId": "motoex-new-request"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ received: true, request_id: $json.request_id }) }}",
+        "options": {}
+      },
+      "id": "a1b2c3d4-0001-0001-0001-000000000002",
+      "name": "ACK Poller",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [440, 240]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-api-key", "value": "={{ $env.ANTHROPIC_API_KEY }}" },
+            { "name": "anthropic-version", "value": "2023-06-01" },
+            { "name": "content-type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "body": "={\n  \"model\": \"claude-opus-4-7\",\n  \"max_tokens\": 1024,\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"You are an automotive workshop assistant. Parse the following Finnish customer repair request and return ONLY valid JSON, no markdown, no explanation.\\n\\nRequest data:\\n\" + JSON.stringify({\n        car: $json.car_make + ' ' + $json.car_model,\n        year: $json.year,\n        registration: $json.registration_number,\n        mileage: $json.mileage,\n        transmission: $json.transmission,\n        service_category: $json.service_category,\n        customer_name: $json.customer_name,\n        customer_description: $json.customer_description,\n        deadline: $json.deadline\n      }, null, 2) + \"\\n\\nReturn this JSON structure:\\n{\\n  \\\"services\\\": [\\\"string list of services requested\\\"],\\n  \\\"parts_needed\\\": [\\\"Finnish part names to search for\\\"],\\n  \\\"requires_diagnosis\\\": false,\\n  \\\"diagnosis_reason\\\": \\\"\\\",\\n  \\\"summary_en\\\": \\\"Brief English summary\\\",\\n  \\\"labor_hours_estimate\\\": 2.0,\\n  \\\"customer_name\\\": \\\"extracted name\\\"\\n}\\n\\nrequires_diagnosis must be true for: rust repair, electrical diagnosis, fault finding, unknown noises, warning lights, or any job that cannot be quoted without inspection.\"\n    }\n  ]\n}",
+        "options": {}
+      },
+      "id": "a1b2c3d4-0001-0001-0001-000000000003",
+      "name": "2 · Claude: Parse Request",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extract and parse Claude's JSON response\nconst claudeResponse = $input.first().json;\nconst rawText = claudeResponse.content[0].text.trim();\n\nlet parsed;\ntry {\n  // Strip markdown code fences if present\n  const cleaned = rawText.replace(/^```(?:json)?\\n?/,'').replace(/\\n?```$/,'');\n  parsed = JSON.parse(cleaned);\n} catch (e) {\n  throw new Error('Claude returned invalid JSON: ' + rawText.substring(0, 200));\n}\n\n// Carry forward original request data from node 1\nconst original = $('1 · New Request Webhook').first().json;\n\nreturn [{\n  json: {\n    ...original,\n    parsed: parsed,\n    services: parsed.services || [],\n    parts_needed: parsed.parts_needed || [],\n    requires_diagnosis: parsed.requires_diagnosis || false,\n    diagnosis_reason: parsed.diagnosis_reason || '',\n    summary_en: parsed.summary_en || '',\n    labor_hours_estimate: parsed.labor_hours_estimate || 2.0,\n    customer_name_parsed: parsed.customer_name || original.customer_name || 'Asiakas'\n  }\n}];"
+      },
+      "id": "a1b2c3d4-0001-0001-0001-000000000004",
+      "name": "Extract Parsed Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 400]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": false, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [
+            {
+              "id": "cond-requires-diagnosis",
+              "leftValue": "={{ $json.requires_diagnosis }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-0001-0001-0001-000000000005",
+      "name": "Requires Diagnosis?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [920, 400]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.PARTS_SCRAPER_URL }}/scrape-parts",
+        "sendBody": true,
+        "contentType": "json",
+        "body": "={\n  \"registration_number\": \"{{ $json.registration_number }}\",\n  \"engine_code\": \"{{ $json.engine_code || '' }}\",\n  \"parts\": {{ JSON.stringify($json.parts_needed) }}\n}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "a1b2c3d4-0001-0001-0001-000000000006",
+      "name": "3 · Parts Scraper",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1160, 500]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-api-key", "value": "={{ $env.ANTHROPIC_API_KEY }}" },
+            { "name": "anthropic-version", "value": "2023-06-01" },
+            { "name": "content-type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "body": "={\n  \"model\": \"claude-opus-4-7\",\n  \"max_tokens\": 2048,\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"You are writing a professional Finnish auto repair quote for Motoex Oy.\\n\\nPRICING RULES:\\n- Hourly labour rate: 95 €/h\\n- Parts: use the prices from the scraped results below\\n- Always give a price RANGE (e.g. 120–150 €) not an exact price\\n- Add 15% parts markup on top of supplier price\\n\\nQUOTE STYLE RULES (follow exactly):\\n- Open with friendly greeting using the customer first name and 🙂 emoji\\n- Each service/item on its own line starting with ➡️\\n- Show price range for each item\\n- Include a 'Takuu: 12 kuukautta / 20 000 km' line\\n- If any parts were not found, note that price is approximate\\n- Close with: 'Ystävällisin terveisin, Motoex Oy'\\n- Write ONLY the quote text, no extra commentary\\n\\nCUSTOMER REQUEST:\\n\" + JSON.stringify($('Extract Parsed Data').first().json, null, 2) + \"\\n\\nPARTS AND PRICES FROM SUPPLIER:\\n\" + JSON.stringify($('3 · Parts Scraper').first().json, null, 2)\n    }\n  ]\n}",
+        "options": {}
+      },
+      "id": "a1b2c3d4-0001-0001-0001-000000000007",
+      "name": "4a · Claude: Generate Quote",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1400, 500]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-api-key", "value": "={{ $env.ANTHROPIC_API_KEY }}" },
+            { "name": "anthropic-version", "value": "2023-06-01" },
+            { "name": "content-type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "body": "={\n  \"model\": \"claude-opus-4-7\",\n  \"max_tokens\": 1024,\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Write a professional Finnish auto repair quote for Motoex Oy for a job that REQUIRES DIAGNOSIS before quoting.\\n\\nCustomer name: \" + $json.customer_name_parsed + \"\\nDiagnosis reason: \" + $json.diagnosis_reason + \"\\nServices requested: \" + $json.services.join(', ') + \"\\nCar: \" + $json.car_make + ' ' + $json.car_model + ' (' + $json.year + ')' + \"\\n\\nQUOTE STYLE:\\n- Open with friendly greeting using customer first name and 🙂 emoji\\n- Explain clearly that the job requires inspection before quoting\\n- List what will be inspected with ➡️ arrows\\n- Give a diagnosis fee range (typically 95–120 €)\\n- Mention 'Takuu: 12 kuukautta / 20 000 km' applies to repair work after diagnosis\\n- Ask them to book an appointment\\n- Close with: 'Ystävällisin terveisin, Motoex Oy'\\n- Write ONLY the quote text, no extra commentary\"\n    }\n  ]\n}",
+        "options": {}
+      },
+      "id": "a1b2c3d4-0001-0001-0001-000000000008",
+      "name": "4b · Claude: Diagnosis Quote",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1160, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Merge quote text from either branch (diagnosis or normal)\nlet quoteText = '';\nlet sourceNode = '';\n\ntry {\n  const diagnosisResult = $('4b · Claude: Diagnosis Quote').first().json;\n  quoteText = diagnosisResult.content[0].text.trim();\n  sourceNode = 'diagnosis';\n} catch (e) {\n  // Not from diagnosis branch, try normal quote\n}\n\nif (!quoteText) {\n  try {\n    const quoteResult = $('4a · Claude: Generate Quote').first().json;\n    quoteText = quoteResult.content[0].text.trim();\n    sourceNode = 'normal';\n  } catch (e) {\n    throw new Error('Could not retrieve quote text from either branch');\n  }\n}\n\nconst original = $('Extract Parsed Data').first().json;\n\nreturn [{\n  json: {\n    ...original,\n    quote_text: quoteText,\n    quote_source: sourceNode,\n    generated_at: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "a1b2c3d4-0001-0001-0001-000000000009",
+      "name": "Merge Quote",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1640, 400]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "=🔧 *Uusi tarjouspyyntö — Motoex Oy*\n\n*Ajoneuvo:* {{ $json.car_make }} {{ $json.car_model }} ({{ $json.year }})\n*Rekisteri:* `{{ $json.registration_number }}`\n*Asiakas:* {{ $json.customer_name }}\n*Kategoria:* {{ $json.service_category }}\n*Deadline:* {{ $json.deadline }}\n\n📋 *Luonnos tarjous:*\n\n{{ $json.quote_text }}\n\n—\n_Request ID: {{ $json.request_id }}_",
+        "additionalFields": {
+          "parseMode": "Markdown",
+          "replyMarkup": {
+            "inlineKeyboard": {
+              "rows": [
+                {
+                  "row": {
+                    "buttons": [
+                      {
+                        "text": "✅ Hyväksy ja lähetä",
+                        "callbackData": "={{ 'approve:' + $json.request_id }}"
+                      },
+                      {
+                        "text": "✏️ Muokkaa",
+                        "callbackData": "={{ 'edit:' + $json.request_id }}"
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "id": "a1b2c3d4-0001-0001-0001-000000000010",
+      "name": "5 · Telegram: Send for Approval",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1880, 400],
+      "credentials": {
+        "telegramApi": {
+          "id": "telegram-cred-1",
+          "name": "Motoex Telegram Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "amount": 1,
+        "unit": "hours",
+        "resume": "webhook",
+        "webhookSuffix": "={{ $json.request_id }}"
+      },
+      "id": "a1b2c3d4-0001-0001-0001-000000000011",
+      "name": "6 · Wait for Approval",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [2120, 400],
+      "webhookId": "motoex-approval-wait"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": false, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [
+            {
+              "id": "cond-approved",
+              "leftValue": "={{ $json.body.action }}",
+              "rightValue": "approve",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-0001-0001-0001-000000000012",
+      "name": "Approved?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [2360, 400]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SUBMITTER_URL }}/submit-quote",
+        "sendBody": true,
+        "contentType": "json",
+        "body": "={\n  \"request_id\": \"{{ $json.request_id }}\",\n  \"quote_text\": \"{{ $json.body.quote_text || $json.quote_text }}\"\n}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "a1b2c3d4-0001-0001-0001-000000000013",
+      "name": "7 · Submit to AutoJerry",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2600, 300]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "=✅ *Tarjous lähetetty AutoJerryyn!*\n\nAjoneuvo: {{ $('Extract Parsed Data').first().json.car_make }} {{ $('Extract Parsed Data').first().json.car_model }}\nRekisteri: `{{ $('Extract Parsed Data').first().json.registration_number }}`\nRequest ID: {{ $('Extract Parsed Data').first().json.request_id }}\n\nTarjous lähetetty asiakkaalle. ✅",
+        "additionalFields": {
+          "parseMode": "Markdown"
+        }
+      },
+      "id": "a1b2c3d4-0001-0001-0001-000000000014",
+      "name": "8 · Telegram: Confirm Sent",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [2840, 300],
+      "credentials": {
+        "telegramApi": {
+          "id": "telegram-cred-1",
+          "name": "Motoex Telegram Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "=✏️ *Muokkaus pyydetty*\n\nRequest ID: {{ $json.request_id }}\n\nLähetä korjattu tarjous komennolla:\n`/approve {{ $json.request_id }} <tarjous teksti>`\n\nTai hylkää:\n`/reject {{ $json.request_id }}`",
+        "additionalFields": {
+          "parseMode": "Markdown"
+        }
+      },
+      "id": "a1b2c3d4-0001-0001-0001-000000000015",
+      "name": "Telegram: Edit Requested",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [2600, 520],
+      "credentials": {
+        "telegramApi": {
+          "id": "telegram-cred-1",
+          "name": "Motoex Telegram Bot"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "a1b2c3d4-0001-0001-0001-000000000016",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [200, 700]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "=⚠️ *PIPELINE VIRHE — Motoex Oy*\n\n*Virhe:* {{ $json.execution.error.message || 'Tuntematon virhe' }}\n*Työnkulku:* {{ $json.execution.id }}\n*Aika:* {{ $now.toISO() }}\n\n*Alkuperäinen pyyntö:*\n```\n{{ JSON.stringify($json.execution.data, null, 2).substring(0, 800) }}\n```\n\n⚠️ Käsittele manuaalisesti AutoJerryssä.",
+        "additionalFields": {
+          "parseMode": "Markdown"
+        }
+      },
+      "id": "a1b2c3d4-0001-0001-0001-000000000017",
+      "name": "Error: Telegram Alert",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [440, 700],
+      "credentials": {
+        "telegramApi": {
+          "id": "telegram-cred-1",
+          "name": "Motoex Telegram Bot"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "1 · New Request Webhook": {
+      "main": [
+        [
+          { "node": "ACK Poller", "type": "main", "index": 0 },
+          { "node": "2 · Claude: Parse Request", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "2 · Claude: Parse Request": {
+      "main": [
+        [{ "node": "Extract Parsed Data", "type": "main", "index": 0 }]
+      ]
+    },
+    "Extract Parsed Data": {
+      "main": [
+        [{ "node": "Requires Diagnosis?", "type": "main", "index": 0 }]
+      ]
+    },
+    "Requires Diagnosis?": {
+      "main": [
+        [{ "node": "4b · Claude: Diagnosis Quote", "type": "main", "index": 0 }],
+        [{ "node": "3 · Parts Scraper", "type": "main", "index": 0 }]
+      ]
+    },
+    "3 · Parts Scraper": {
+      "main": [
+        [{ "node": "4a · Claude: Generate Quote", "type": "main", "index": 0 }]
+      ]
+    },
+    "4a · Claude: Generate Quote": {
+      "main": [
+        [{ "node": "Merge Quote", "type": "main", "index": 0 }]
+      ]
+    },
+    "4b · Claude: Diagnosis Quote": {
+      "main": [
+        [{ "node": "Merge Quote", "type": "main", "index": 1 }]
+      ]
+    },
+    "Merge Quote": {
+      "main": [
+        [{ "node": "5 · Telegram: Send for Approval", "type": "main", "index": 0 }]
+      ]
+    },
+    "5 · Telegram: Send for Approval": {
+      "main": [
+        [{ "node": "6 · Wait for Approval", "type": "main", "index": 0 }]
+      ]
+    },
+    "6 · Wait for Approval": {
+      "main": [
+        [{ "node": "Approved?", "type": "main", "index": 0 }]
+      ]
+    },
+    "Approved?": {
+      "main": [
+        [{ "node": "7 · Submit to AutoJerry", "type": "main", "index": 0 }],
+        [{ "node": "Telegram: Edit Requested", "type": "main", "index": 0 }]
+      ]
+    },
+    "7 · Submit to AutoJerry": {
+      "main": [
+        [{ "node": "8 · Telegram: Confirm Sent", "type": "main", "index": 0 }]
+      ]
+    },
+    "Error Trigger": {
+      "main": [
+        [{ "node": "Error: Telegram Alert", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": ""
+  },
+  "staticData": null,
+  "tags": [
+    { "id": "motoex-workshop", "name": "motoex-workshop" }
+  ],
+  "pinData": {},
+  "versionId": "1.0.0",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "motoex-oy-workshop-pipeline"
+  },
+  "id": "motoex-workshop-pipeline-v1"
+}
