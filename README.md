@@ -79,7 +79,7 @@ Fill in every value:
 | `AUTOJERRY_PASSWORD` | Your AutoJerry password |
 | `VARAOSAMAAILMA_USERNAME` | Your varaosamaailma.fi login email |
 | `VARAOSAMAAILMA_PASSWORD` | Your varaosamaailma.fi password |
-| `ANTHROPIC_API_KEY` | console.anthropic.com → API Keys |
+| `OPENAI_API_KEY` | platform.openai.com → API Keys |
 | `N8N_WEBHOOK_URL` | From n8n after importing the workflow (Step 5) |
 | `TELEGRAM_BOT_TOKEN` | From @BotFather on Telegram |
 | `TELEGRAM_CHAT_ID` | Your personal chat ID (use @userinfobot) |
@@ -109,7 +109,7 @@ Fill in every value:
    - Name it exactly: `Motoex Telegram Bot`
 5. Set environment variables inside n8n:
    - Go to **Settings** → **Variables**
-   - Add `ANTHROPIC_API_KEY` = your key
+   - Add `OPENAI_API_KEY` = your key
    - Add `PARTS_SCRAPER_URL` = your ngrok URL for parts_scraper (Step 6)
    - Add `SUBMITTER_URL` = your ngrok URL for autojerry_submitter (Step 6)
 6. Activate the workflow (toggle top-right)

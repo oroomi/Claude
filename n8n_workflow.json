@@ -30,20 +30,19 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "https://api.anthropic.com/v1/messages",
+        "url": "https://api.openai.com/v1/chat/completions",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
-            { "name": "x-api-key", "value": "={{ $env.ANTHROPIC_API_KEY }}" },
-            { "name": "anthropic-version", "value": "2023-06-01" },
+            { "name": "Authorization", "value": "=Bearer {{ $env.OPENAI_API_KEY }}" },
             { "name": "content-type", "value": "application/json" }
           ]
         },
         "sendBody": true,
         "contentType": "json",
-        "body": "={\n  \"model\": \"claude-opus-4-7\",\n  \"max_tokens\": 1024,\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"You are an automotive workshop assistant. Parse the following Finnish customer repair request and return ONLY valid JSON, no markdown, no explanation.\\n\\nRequest data:\\n\" + JSON.stringify({\n        car: $json.car_make + ' ' + $json.car_model,\n        year: $json.year,\n        registration: $json.registration_number,\n        mileage: $json.mileage,\n        transmission: $json.transmission,\n        service_category: $json.service_category,\n        customer_name: $json.customer_name,\n        customer_description: $json.customer_description,\n        deadline: $json.deadline\n      }, null, 2) + \"\\n\\nReturn this JSON structure:\\n{\\n  \\\"services\\\": [\\\"string list of services requested\\\"],\\n  \\\"parts_needed\\\": [\\\"Finnish part names to search for\\\"],\\n  \\\"requires_diagnosis\\\": false,\\n  \\\"diagnosis_reason\\\": \\\"\\\",\\n  \\\"summary_en\\\": \\\"Brief English summary\\\",\\n  \\\"labor_hours_estimate\\\": 2.0,\\n  \\\"customer_name\\\": \\\"extracted name\\\"\\n}\\n\\nrequires_diagnosis must be true for: rust repair, electrical diagnosis, fault finding, unknown noises, warning lights, or any job that cannot be quoted without inspection.\"\n    }\n  ]\n}",
+        "body": "={\n  \"model\": \"gpt-4o\",\n  \"max_tokens\": 1024,\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"You are an automotive workshop assistant. Parse the following Finnish customer repair request and return ONLY valid JSON, no markdown, no explanation.\\n\\nRequest data:\\n\" + JSON.stringify({\n        car: $json.car_make + ' ' + $json.car_model,\n        year: $json.year,\n        registration: $json.registration_number,\n        mileage: $json.mileage,\n        transmission: $json.transmission,\n        service_category: $json.service_category,\n        customer_name: $json.customer_name,\n        customer_description: $json.customer_description,\n        deadline: $json.deadline\n      }, null, 2) + \"\\n\\nReturn this JSON structure:\\n{\\n  \\\"services\\\": [\\\"string list of services requested\\\"],\\n  \\\"parts_needed\\\": [\\\"Finnish part names to search for\\\"],\\n  \\\"requires_diagnosis\\\": false,\\n  \\\"diagnosis_reason\\\": \\\"\\\",\\n  \\\"summary_en\\\": \\\"Brief English summary\\\",\\n  \\\"labor_hours_estimate\\\": 2.0,\\n  \\\"customer_name\\\": \\\"extracted name\\\"\\n}\\n\\nrequires_diagnosis must be true for: rust repair, electrical diagnosis, fault finding, unknown noises, warning lights, or any job that cannot be quoted without inspection.\"\n    }\n  ]\n}",
         "options": {}
       },
       "id": "a1b2c3d4-0001-0001-0001-000000000003",
@@ -54,7 +53,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Extract and parse Claude's JSON response\nconst claudeResponse = $input.first().json;\nconst rawText = claudeResponse.content[0].text.trim();\n\nlet parsed;\ntry {\n  // Strip markdown code fences if present\n  const cleaned = rawText.replace(/^```(?:json)?\\n?/,'').replace(/\\n?```$/,'');\n  parsed = JSON.parse(cleaned);\n} catch (e) {\n  throw new Error('Claude returned invalid JSON: ' + rawText.substring(0, 200));\n}\n\n// Carry forward original request data from node 1\nconst original = $('1 · New Request Webhook').first().json;\n\nreturn [{\n  json: {\n    ...original,\n    parsed: parsed,\n    services: parsed.services || [],\n    parts_needed: parsed.parts_needed || [],\n    requires_diagnosis: parsed.requires_diagnosis || false,\n    diagnosis_reason: parsed.diagnosis_reason || '',\n    summary_en: parsed.summary_en || '',\n    labor_hours_estimate: parsed.labor_hours_estimate || 2.0,\n    customer_name_parsed: parsed.customer_name || original.customer_name || 'Asiakas'\n  }\n}];"
+        "jsCode": "// Extract and parse Claude's JSON response\nconst claudeResponse = $input.first().json;\nconst rawText = claudeResponse.choices[0].message.content.trim();\n\nlet parsed;\ntry {\n  // Strip markdown code fences if present\n  const cleaned = rawText.replace(/^```(?:json)?\\n?/,'').replace(/\\n?```$/,'');\n  parsed = JSON.parse(cleaned);\n} catch (e) {\n  throw new Error('Claude returned invalid JSON: ' + rawText.substring(0, 200));\n}\n\n// Carry forward original request data from node 1\nconst original = $('1 · New Request Webhook').first().json;\n\nreturn [{\n  json: {\n    ...original,\n    parsed: parsed,\n    services: parsed.services || [],\n    parts_needed: parsed.parts_needed || [],\n    requires_diagnosis: parsed.requires_diagnosis || false,\n    diagnosis_reason: parsed.diagnosis_reason || '',\n    summary_en: parsed.summary_en || '',\n    labor_hours_estimate: parsed.labor_hours_estimate || 2.0,\n    customer_name_parsed: parsed.customer_name || original.customer_name || 'Asiakas'\n  }\n}];"
       },
       "id": "a1b2c3d4-0001-0001-0001-000000000004",
       "name": "Extract Parsed Data",
@@ -104,20 +103,19 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "https://api.anthropic.com/v1/messages",
+        "url": "https://api.openai.com/v1/chat/completions",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
-            { "name": "x-api-key", "value": "={{ $env.ANTHROPIC_API_KEY }}" },
-            { "name": "anthropic-version", "value": "2023-06-01" },
+            { "name": "Authorization", "value": "=Bearer {{ $env.OPENAI_API_KEY }}" },
             { "name": "content-type", "value": "application/json" }
           ]
         },
         "sendBody": true,
         "contentType": "json",
-        "body": "={\n  \"model\": \"claude-opus-4-7\",\n  \"max_tokens\": 2048,\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"You are writing a professional Finnish auto repair quote for Motoex Oy.\\n\\nPRICING RULES:\\n- Hourly labour rate: 95 €/h\\n- Parts: use the prices from the scraped results below\\n- Always give a price RANGE (e.g. 120–150 €) not an exact price\\n- Add 15% parts markup on top of supplier price\\n\\nQUOTE STYLE RULES (follow exactly):\\n- Open with friendly greeting using the customer first name and 🙂 emoji\\n- Each service/item on its own line starting with ➡️\\n- Show price range for each item\\n- Include a 'Takuu: 12 kuukautta / 20 000 km' line\\n- If any parts were not found, note that price is approximate\\n- Close with: 'Ystävällisin terveisin, Motoex Oy'\\n- Write ONLY the quote text, no extra commentary\\n\\nCUSTOMER REQUEST:\\n\" + JSON.stringify($('Extract Parsed Data').first().json, null, 2) + \"\\n\\nPARTS AND PRICES FROM SUPPLIER:\\n\" + JSON.stringify($('3 · Parts Scraper').first().json, null, 2)\n    }\n  ]\n}",
+        "body": "={\n  \"model\": \"gpt-4o\",\n  \"max_tokens\": 2048,\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"You are writing a professional Finnish auto repair quote for Motoex Oy.\\n\\nPRICING RULES:\\n- Hourly labour rate: 95 €/h\\n- Parts: use the prices from the scraped results below\\n- Always give a price RANGE (e.g. 120–150 €) not an exact price\\n- Add 15% parts markup on top of supplier price\\n\\nQUOTE STYLE RULES (follow exactly):\\n- Open with friendly greeting using the customer first name and 🙂 emoji\\n- Each service/item on its own line starting with ➡️\\n- Show price range for each item\\n- Include a 'Takuu: 12 kuukautta / 20 000 km' line\\n- If any parts were not found, note that price is approximate\\n- Close with: 'Ystävällisin terveisin, Motoex Oy'\\n- Write ONLY the quote text, no extra commentary\\n\\nCUSTOMER REQUEST:\\n\" + JSON.stringify($('Extract Parsed Data').first().json, null, 2) + \"\\n\\nPARTS AND PRICES FROM SUPPLIER:\\n\" + JSON.stringify($('3 · Parts Scraper').first().json, null, 2)\n    }\n  ]\n}",
         "options": {}
       },
       "id": "a1b2c3d4-0001-0001-0001-000000000007",
@@ -129,20 +127,19 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "https://api.anthropic.com/v1/messages",
+        "url": "https://api.openai.com/v1/chat/completions",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
-            { "name": "x-api-key", "value": "={{ $env.ANTHROPIC_API_KEY }}" },
-            { "name": "anthropic-version", "value": "2023-06-01" },
+            { "name": "Authorization", "value": "=Bearer {{ $env.OPENAI_API_KEY }}" },
             { "name": "content-type", "value": "application/json" }
           ]
         },
         "sendBody": true,
         "contentType": "json",
-        "body": "={\n  \"model\": \"claude-opus-4-7\",\n  \"max_tokens\": 1024,\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Write a professional Finnish auto repair quote for Motoex Oy for a job that REQUIRES DIAGNOSIS before quoting.\\n\\nCustomer name: \" + $json.customer_name_parsed + \"\\nDiagnosis reason: \" + $json.diagnosis_reason + \"\\nServices requested: \" + $json.services.join(', ') + \"\\nCar: \" + $json.car_make + ' ' + $json.car_model + ' (' + $json.year + ')' + \"\\n\\nQUOTE STYLE:\\n- Open with friendly greeting using customer first name and 🙂 emoji\\n- Explain clearly that the job requires inspection before quoting\\n- List what will be inspected with ➡️ arrows\\n- Give a diagnosis fee range (typically 95–120 €)\\n- Mention 'Takuu: 12 kuukautta / 20 000 km' applies to repair work after diagnosis\\n- Ask them to book an appointment\\n- Close with: 'Ystävällisin terveisin, Motoex Oy'\\n- Write ONLY the quote text, no extra commentary\"\n    }\n  ]\n}",
+        "body": "={\n  \"model\": \"gpt-4o\",\n  \"max_tokens\": 1024,\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Write a professional Finnish auto repair quote for Motoex Oy for a job that REQUIRES DIAGNOSIS before quoting.\\n\\nCustomer name: \" + $json.customer_name_parsed + \"\\nDiagnosis reason: \" + $json.diagnosis_reason + \"\\nServices requested: \" + $json.services.join(', ') + \"\\nCar: \" + $json.car_make + ' ' + $json.car_model + ' (' + $json.year + ')' + \"\\n\\nQUOTE STYLE:\\n- Open with friendly greeting using customer first name and 🙂 emoji\\n- Explain clearly that the job requires inspection before quoting\\n- List what will be inspected with ➡️ arrows\\n- Give a diagnosis fee range (typically 95–120 €)\\n- Mention 'Takuu: 12 kuukautta / 20 000 km' applies to repair work after diagnosis\\n- Ask them to book an appointment\\n- Close with: 'Ystävällisin terveisin, Motoex Oy'\\n- Write ONLY the quote text, no extra commentary\"\n    }\n  ]\n}",
         "options": {}
       },
       "id": "a1b2c3d4-0001-0001-0001-000000000008",
@@ -153,7 +150,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Merge quote text from either branch (diagnosis or normal)\nlet quoteText = '';\nlet sourceNode = '';\n\ntry {\n  const diagnosisResult = $('4b · Claude: Diagnosis Quote').first().json;\n  quoteText = diagnosisResult.content[0].text.trim();\n  sourceNode = 'diagnosis';\n} catch (e) {\n  // Not from diagnosis branch, try normal quote\n}\n\nif (!quoteText) {\n  try {\n    const quoteResult = $('4a · Claude: Generate Quote').first().json;\n    quoteText = quoteResult.content[0].text.trim();\n    sourceNode = 'normal';\n  } catch (e) {\n    throw new Error('Could not retrieve quote text from either branch');\n  }\n}\n\nconst original = $('Extract Parsed Data').first().json;\n\nreturn [{\n  json: {\n    ...original,\n    quote_text: quoteText,\n    quote_source: sourceNode,\n    generated_at: new Date().toISOString()\n  }\n}];"
+        "jsCode": "// Merge quote text from either branch (diagnosis or normal)\nlet quoteText = '';\nlet sourceNode = '';\n\ntry {\n  const diagnosisResult = $('4b · Claude: Diagnosis Quote').first().json;\n  quoteText = diagnosisResult.choices[0].message.content.trim();\n  sourceNode = 'diagnosis';\n} catch (e) {\n  // Not from diagnosis branch, try normal quote\n}\n\nif (!quoteText) {\n  try {\n    const quoteResult = $('4a · Claude: Generate Quote').first().json;\n    quoteText = quoteResult.choices[0].message.content.trim();\n    sourceNode = 'normal';\n  } catch (e) {\n    throw new Error('Could not retrieve quote text from either branch');\n  }\n}\n\nconst original = $('Extract Parsed Data').first().json;\n\nreturn [{\n  json: {\n    ...original,\n    quote_text: quoteText,\n    quote_source: sourceNode,\n    generated_at: new Date().toISOString()\n  }\n}];"
       },
       "id": "a1b2c3d4-0001-0001-0001-000000000009",
       "name": "Merge Quote",
