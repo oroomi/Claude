@@ -294,11 +294,11 @@ def reset_seen():
 # ---------------------------------------------------------------------------
 
 def _start_scheduler():
-    schedule.every(15).minutes.do(run_poll)
-    log.info("Scheduler started — polling every 15 minutes")
+    schedule.every(60).seconds.do(run_poll)
+    log.info("Scheduler started — polling every 60 seconds")
     while True:
         schedule.run_pending()
-        time.sleep(30)
+        time.sleep(10)
 
 
 # ---------------------------------------------------------------------------
